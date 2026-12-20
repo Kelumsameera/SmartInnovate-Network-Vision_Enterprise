@@ -1,0 +1,15 @@
+node_modules/
+dist/
+bin/
+*.exe
+*.db*
+*.sqlite*
+*.pcap*
+.env*
+!.env.example
+*.pem
+*.key
+coverage/
+*.log
+.vscode/
+.idea/
