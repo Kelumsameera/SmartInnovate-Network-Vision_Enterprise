@@ -8,19 +8,37 @@ import (
 )
 
 type Adapter struct {
-	Name, MAC    string
-	Addresses    []string
-	Up, Measured bool
-	Rx, Tx       float64
-	At           int64
+	Source, DeviceID, Port, LLDP, CDP string
+	SpeedMbps                         uint32
+	Name, MAC                         string
+	Addresses                         []string
+	Up, Measured                      bool
+	Rx, Tx                            float64
+	At                                int64
 }
 type sample struct {
 	rx, tx uint64
 	at     time.Time
 }
+type Archive interface {
+	Record([]Adapter) error
+	History() ([][]Adapter, error)
+}
+
+func WithArchive(a Archive) *Monitor { return &Monitor{archive: a} }
+func (m *Monitor) History() ([][]Adapter, error) {
+	if m.archive == nil {
+		return [][]Adapter{}, nil
+	}
+	return m.archive.History()
+}
+func (m *Monitor) Recording(enable bool) { m.mu.Lock(); defer m.mu.Unlock(); m.record = enable }
+
 type Monitor struct {
-	mu   sync.Mutex
-	last map[string]sample
+	archive Archive
+	record  bool
+	mu      sync.Mutex
+	last    map[string]sample
 }
 
 func New() *Monitor { return &Monitor{} }
@@ -64,5 +82,10 @@ func (m *Monitor) Interfaces() ([]Adapter, error) {
 		result = append(result, a)
 	}
 	m.last = next
+	if m.record && m.archive != nil {
+		if e = m.archive.Record(result); e != nil {
+			return nil, e
+		}
+	}
 	return result, nil
 }

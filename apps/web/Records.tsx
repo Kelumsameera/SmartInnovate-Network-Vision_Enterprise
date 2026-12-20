@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { Plan, Edit, Device } from "./model";
+import type { Plan, Edit, Device, Cable } from "./model";
+import { linkCapacity, speed } from "./status";
 type Props = { p: Plan; edit: Edit };
 function fields(form: HTMLFormElement) {
   const data = new FormData(form);
@@ -9,9 +10,10 @@ export function Inventory({
   p,
   edit,
   adapters,
-}: Props & { adapters: string[] }) {
+  initial,
+}: Props & { initial: string; adapters: string[] }) {
   const [d, select] = useState<Device>(),
-    [filter, search] = useState("");
+    [filter, search] = useState(initial);
   return (
     <>
       <form
@@ -21,6 +23,8 @@ export function Inventory({
           const f = fields(e.currentTarget);
           const i = p.Devices.length;
           const item: Device = {
+            FloorID: d?.FloorID ?? "",
+            Coverage: d?.Kind === f("Kind") ? d.Coverage : null,
             ID: d?.ID ?? crypto.randomUUID(),
             Name: f("Name"),
             Kind: f("Kind"),
@@ -73,8 +77,12 @@ export function Inventory({
         ))}
         <datalist id="kinds">
           {[
+            "Internet",
             "Router",
+            "Core switch",
             "Switch",
+            "Gateway",
+            "Scanner",
             "Server",
             "Camera",
             "Access point",
@@ -173,40 +181,54 @@ export function Inventory({
   );
 }
 export function Links({ p, edit }: Props) {
+  const [c, select] = useState<Cable>();
   const name = (id: string) => p.Devices.find((d) => d.ID === id)?.Name;
   return (
     <>
       <p>
         Document physical links between inventory devices. Length is the
-        installed run.
+        installed run. Enter the configured port speed to see utilisation. Leave
+        it empty if unknown. To show this PC's traffic on a cable, link the
+        device to its adapter in Inventory and name the port after that adapter.
       </p>
       <form
-        key={p.Revision}
-        onSubmit={(e) => {
+        key={c?.ID ?? p.Revision}
+        onSubmit={async (e) => {
           e.preventDefault();
           const f = fields(e.currentTarget);
-          edit({
-            Cables: [
-              ...p.Cables,
-              {
-                ID: crypto.randomUUID(),
-                From: f("From"),
-                To: f("To"),
-                PortA: f("PortA"),
-                PortB: f("PortB"),
-                Medium: f("Medium"),
-                Metres: +f("Metres"),
-                CostCents: Math.round(+f("Cost") * 100),
-              },
-            ],
-          });
+          const item: Cable = {
+            ...c,
+            ID: c?.ID ?? crypto.randomUUID(),
+            From: f("From"),
+            To: f("To"),
+            PortA: f("PortA"),
+            PortB: f("PortB"),
+            SpeedA: +f("SpeedA"),
+            SpeedB: +f("SpeedB"),
+            Medium: f("Medium"),
+            Metres: +f("Metres"),
+            CostCents: Math.round(+f("Cost") * 100),
+          };
+          if (
+            await edit({
+              Cables: c
+                ? p.Cables.map((x) => (x.ID === c.ID ? item : x))
+                : [...p.Cables, item],
+            })
+          )
+            select(undefined);
         }}
       >
-        {["From", "To"].map((k, i) => (
+        {(["From", "To"] as const).map((k, i) => (
           <div key={k}>
             <label>
               {k}
-              <select name={k} required>
+              <select
+                name={k}
+                aria-label={k}
+                required
+                defaultValue={c?.[k] ?? ""}
+              >
                 <option value="">Choose device</option>
                 {p.Devices.map((d) => (
                   <option key={d.ID} value={d.ID}>
@@ -217,37 +239,89 @@ export function Links({ p, edit }: Props) {
             </label>
             <label>
               Port
-              <input name={i ? "PortB" : "PortA"} />
+              <input
+                name={i ? "PortB" : "PortA"}
+                aria-label={k + " port"}
+                defaultValue={i ? c?.PortB : c?.PortA}
+              />
+            </label>
+            <label>
+              Port speed (Mbps)
+              <input
+                name={i ? "SpeedB" : "SpeedA"}
+                aria-label={k + " port speed (Mbps)"}
+                type="number"
+                min="0"
+                max="1600000"
+                step="1"
+                list="speeds"
+                defaultValue={(i ? c?.SpeedB : c?.SpeedA) || ""}
+              />
             </label>
           </div>
         ))}
         <label>
           Medium
-          <input name="Medium" required defaultValue="CAT6" />
+          <input name="Medium" required defaultValue={c?.Medium ?? "CAT6"} />
         </label>
         <label>
           Metres
-          <input name="Metres" type="number" min="0" step=".01" required />
+          <input
+            name="Metres"
+            type="number"
+            min="0"
+            step=".01"
+            required
+            defaultValue={c?.Metres}
+          />
         </label>
         <label>
           Cost (LKR)
-          <input name="Cost" type="number" step=".01" min="0" />
+          <input
+            name="Cost"
+            type="number"
+            step=".01"
+            min="0"
+            defaultValue={c ? c.CostCents / 100 : undefined}
+          />
         </label>
         <button className="primary" disabled={p.Devices.length < 2}>
-          Connect
+          {c ? "Save cable" : "Connect"}
         </button>
+        {c && (
+          <button type="button" onClick={() => select(undefined)}>
+            Cancel
+          </button>
+        )}
+        <datalist id="speeds">
+          {[10, 100, 1000, 2500, 5000, 10000, 25000, 40000, 100000].map((n) => (
+            <option key={n} value={n}>
+              {speed(n)}
+            </option>
+          ))}
+        </datalist>
       </form>
-      {p.Cables.map((c) => (
-        <section className="row" key={c.ID}>
+      {p.Cables.map((x) => (
+        <section className="row" key={x.ID}>
           <b>
-            {name(c.From)} {c.PortA} — {name(c.To)} {c.PortB}
+            {name(x.From)} {x.PortA} — {name(x.To)} {x.PortB}
           </b>
-          {c.Medium} · {c.Metres} m
+          <span>
+            {x.Medium} · {x.Metres} m ·{" "}
+            {linkCapacity(x) ? speed(linkCapacity(x)!) : "speed not documented"}
+          </span>
+          <button onClick={() => select(x)}>Edit</button>
           <button
-            onClick={() =>
-              confirm("Remove cable?") &&
-              edit({ Cables: p.Cables.filter((x) => x.ID !== c.ID) })
-            }
+            onClick={async () => {
+              if (
+                confirm("Remove cable?") &&
+                (await edit({
+                  Cables: p.Cables.filter((y) => y.ID !== x.ID),
+                })) &&
+                x.ID === c?.ID
+              )
+                select(undefined);
+            }}
           >
             Remove
           </button>

@@ -1,7 +1,23 @@
+# Dependencies and build output
 node_modules/
 dist/
 bin/
 *.exe
+*.test
+*.msi
+*.zip
+*.tsbuildinfo
+
+# Caches, logs and temporary files
+.vite/
+.cache/
+coverage/
+*.log
+*.out
+*.tmp
+*.bak
+
+# Databases, captures and secrets
 *.db*
 *.sqlite*
 *.pcap*
@@ -9,7 +25,13 @@ bin/
 !.env.example
 *.pem
 *.key
-coverage/
-*.log
+*.crt
+accounts.json
+private/
+
+# Editors and operating systems
 .vscode/
 .idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

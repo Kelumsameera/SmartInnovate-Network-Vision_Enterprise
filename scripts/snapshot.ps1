@@ -4,7 +4,7 @@ param(
     [string]$Directory = (Join-Path $env:LOCALAPPDATA 'SmartInnovate\NetworkVision')
 )
 $ErrorActionPreference = 'Stop'
-if (Get-Process -Name SmartInnovate-Vision -ErrorAction SilentlyContinue) { throw 'Close SmartInnovate Vision before copying a workspace.' }
+if ([IO.Path]::GetFullPath($Directory).TrimEnd('\') -eq (Join-Path $env:LOCALAPPDATA 'SmartInnovate\NetworkVision') -and (Get-Process -Name SmartInnovate-Vision -ErrorAction SilentlyContinue)) { throw 'Close SmartInnovate Vision before copying a workspace.' }
 $db = Join-Path ([IO.Path]::GetFullPath($Directory)) 'workspace.db'
 $file = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
 if ($Action -eq 'Restore') {

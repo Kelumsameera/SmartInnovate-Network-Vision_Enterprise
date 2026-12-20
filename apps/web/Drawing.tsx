@@ -1,14 +1,51 @@
+import { route, colour, lengthMetres, type Snapshot } from "./Operations";
 import { useState } from "react";
 import type { Plan, Edit, Point } from "./model";
-export function Drawing({ p, edit }: { p: Plan; edit: Edit }) {
+export function Drawing({
+  p,
+  edit,
+  live,
+}: {
+  p: Plan;
+  edit: Edit;
+  live: Snapshot;
+}) {
   const [mode, tool] = useState("Move"),
     [start, mark] = useState<Point>(),
     [id, choose] = useState(""),
     [dist, setDist] = useState(1),
     [error, fail] = useState(""),
     [snap, grid] = useState(false);
+  const [cable, pick] = useState("");
+  const selected = p.Cables.find((c) => c.ID === cable);
   const nodes = new Map(p.Devices.map((d) => [d.ID, d]));
   function place(pt: Point) {
+    if (mode === "Route") {
+      if (selected)
+        edit({
+          Cables: p.Cables.map((c) =>
+            c === selected ? { ...c, Route: [...(c.Route ?? []), pt] } : c,
+          ),
+        });
+      return;
+    }
+    if (mode === "Room" && start) {
+      if (pt.X === start.X || pt.Y === start.Y) return;
+      const corners = [
+        start,
+        { X: pt.X, Y: start.Y },
+        pt,
+        { X: start.X, Y: pt.Y },
+      ];
+      edit({
+        Walls: [
+          ...p.Walls,
+          ...corners.map((A, i) => ({ A, B: corners[(i + 1) % 4] })),
+        ],
+      });
+      mark(undefined);
+      return;
+    }
     if (mode === "Move") {
       if (id)
         edit({
@@ -29,7 +66,7 @@ export function Drawing({ p, edit }: { p: Plan; edit: Edit }) {
   return (
     <>
       <div className="row">
-        {["Move", "Wall", "Calibrate"].map((m) => (
+        {["Move", "Wall", "Room", "Route", "Calibrate"].map((m) => (
           <button
             key={m}
             className={m === mode ? "primary" : ""}
@@ -55,6 +92,45 @@ export function Drawing({ p, edit }: { p: Plan; edit: Edit }) {
             ))}
           </select>
         )}
+        {mode === "Route" && (
+          <>
+            <select
+              aria-label="Cable route"
+              value={cable}
+              onChange={(e) => pick(e.target.value)}
+            >
+              <option value="">Choose cable</option>
+              {p.Cables.map((c) => (
+                <option key={c.ID} value={c.ID}>
+                  {nodes.get(c.From)?.Name} {c.PortA} to {nodes.get(c.To)?.Name}{" "}
+                  {c.PortB}
+                </option>
+              ))}
+            </select>
+            {selected && (
+              <>
+                <span>
+                  Plan{" "}
+                  {lengthMetres(route(selected, nodes), p.Scale).toFixed(2)} m
+                </span>
+                <button
+                  disabled={!selected.Route?.length}
+                  onClick={() =>
+                    edit({
+                      Cables: p.Cables.map((c) =>
+                        c === selected
+                          ? { ...c, Route: c.Route?.slice(0, -1) }
+                          : c,
+                      ),
+                    })
+                  }
+                >
+                  Undo bend
+                </button>
+              </>
+            )}
+          </>
+        )}
         {mode === "Calibrate" && (
           <label>
             Reference (m)
@@ -79,11 +155,13 @@ export function Drawing({ p, edit }: { p: Plan; edit: Edit }) {
         </button>
       </div>
       <p>
-        {mode === "Move"
-          ? "Select a device, then click its destination."
-          : start
-            ? "Click the end point."
-            : "Click the first point."}{" "}
+        {mode === "Route"
+          ? "Select a cable and click bends in order. Installed length stays manual."
+          : mode === "Move"
+            ? "Select a device, then click its destination."
+            : start
+              ? "Click the end point."
+              : "Click the first point."}{" "}
         Grid spacing {(p.Scale * 10).toFixed(3)} m · Manual links
       </p>
       <svg
@@ -133,22 +211,20 @@ export function Drawing({ p, edit }: { p: Plan; edit: Edit }) {
           </line>
         ))}
         {p.Cables.map((c) => {
-          const a = nodes.get(c.From)!,
-            b = nodes.get(c.To)!;
           return (
-            <line
+            <polyline
               key={c.ID}
-              x1={a.X}
-              y1={a.Y}
-              x2={b.X}
-              y2={b.Y}
-              stroke="#3b91ff"
+              points={route(c, nodes)
+                .map((pt) => pt.X + "," + pt.Y)
+                .join(" ")}
+              fill="none"
+              stroke={mode === "Route" && selected === c ? "orange" : "#3b91ff"}
               strokeWidth="3"
             >
               <title>
                 {c.Medium} {c.PortA} — {c.PortB}
               </title>
-            </line>
+            </polyline>
           );
         })}
         {p.Devices.map((d) => (
@@ -162,6 +238,14 @@ export function Drawing({ p, edit }: { p: Plan; edit: Edit }) {
               }
             }}
           >
+            {d.LocalAdapter && (
+              <circle
+                r="17"
+                fill="none"
+                strokeWidth="5"
+                stroke={colour(live.get(d.LocalAdapter))}
+              />
+            )}
             <circle
               r="11"
               stroke="#082440"

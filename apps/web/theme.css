@@ -1,0 +1,62 @@
+/* Design tokens. Components use these names only, so a theme is one block. */
+.shell {
+  --bg: #0a1322;
+  --panel: #0f1b2d;
+  --raised: #16263d;
+  --line: #24374f;
+  --ink: #e8eff8;
+  --muted: #a3b5cb;
+  --accent: #4f9cf9;
+  --cyan: #3cc8e0;
+  --blue: #7fb2ff;
+  --focus: #7cc4ff;
+  --shadow: 0 1px 2px #0006;
+  /* Status is reserved for health and always has a glyph or a label. */
+  --online: #34c77b;
+  --warning: #f5a524;
+  --offline: #f4595e;
+  --unknown: #7e90a8;
+  --on-status: #081220;
+  /* Traffic direction, validated for colour vision deficiency on --panel. */
+  --in: #3987e5;
+  --out: #d55181;
+  /* Equipment families. The icon and type label carry the same meaning. */
+  --edge: #8aa4ff;
+  --security: #f08a5b;
+  --network: #43b8d9;
+  --compute: #a48bf2;
+  --industrial: #c9a545;
+  --endpoint: #8ba0b8;
+  --radius: 10px;
+  --gap: 14px;
+}
+.shell.light {
+  --bg: #f2f5fa;
+  --panel: #ffffff;
+  --raised: #edf2f9;
+  --line: #d8e1ed;
+  --ink: #10203a;
+  --muted: #4d5f78;
+  --accent: #1f6feb;
+  --cyan: #007282;
+  --blue: #1d5fd0;
+  --focus: #1f6feb;
+  --shadow: 0 1px 2px #10203a14, 0 2px 8px #10203a0a;
+  --online: #15803d;
+  --warning: #b8660a;
+  --offline: #d32f2f;
+  --unknown: #6b7b92;
+  --on-status: #ffffff;
+  --in: #1f6feb;
+  --out: #b5179e;
+  --edge: #4057c9;
+  --security: #c2410c;
+  --network: #0b7a99;
+  --compute: #6d48d7;
+  --industrial: #86660b;
+  --endpoint: #52657d;
+}
+.shell :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

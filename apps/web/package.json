@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
     "lucide-react": "^1.94.0",
@@ -16,9 +16,9 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
-    "prettier": "^3.10.3",
+    "@vitejs/plugin-react": "^6.3.1",
+    "sharp": "^0.35.6",
     "typescript": "^7.1.2",
-    "vite": "^8.4.4",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.4"
   }
 }

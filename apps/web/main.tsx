@@ -1,101 +1,49 @@
+import "./style.css";
+import "./theme.css";
+import "./dashboard.css";
+import { useLanguage } from "./locale";
+import { bridge, desktop } from "./transport";
+import { Advisor } from "./Advisor";
+import { Login } from "./Login";
+import { Neighbours } from "./Neighbours";
+import { Coverage, Addresses } from "./Planning";
+import { Sites, Ports, Tickets, signals } from "./Operations";
 import { useEffect, useState, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  Activity,
-  Boxes,
-  Cable,
-  Server,
-  Sun,
-  Network,
-  Layers,
-  ClipboardList,
-  GitBranch,
-  RadioTower,
-} from "lucide-react";
-import { Monitor, useTelemetry, Stream } from "./Monitor";
-import { state } from "./model";
-import { type Plan, type Edit, impact } from "./model";
+import { Sidebar, Toolbar, pages, type Go } from "./Navigation";
+import { Dashboard } from "./Dashboard";
+
+import { totals } from "./metrics";
+import { BoundAdapters, Monitor, useTelemetry } from "./Monitor";
+import type { Plan, Edit } from "./model";
+import { Costs } from "./Costs";
+import { Racks } from "./Racks";
+import { Study } from "./Study";
 import { Inventory, Links } from "./Records";
+import { Timeline } from "./Timeline";
+import { useFloor, Floors } from "./Floors";
 import { Drawing } from "./Drawing";
-import "./style.css";
 const Twin = lazy(() => import("./Twin"));
-const pages = [
-  "Interfaces",
-  "Inventory",
-  "Floor plan",
-  "Cables",
-  "Racks",
-  "3D view",
-  "Failure study",
-  "Costs",
-];
-const icons = [
-  Activity,
-  Network,
-  Layers,
-  Cable,
-  Server,
-  Boxes,
-  GitBranch,
-  ClipboardList,
-];
-function Study({ p }: { p: Plan }) {
-  const [root, setRoot] = useState(""),
-    [failed, setFailed] = useState("");
-  const choices = p.Devices.map((d) => (
-    <option key={d.ID} value={d.ID}>
-      {d.Name}
-    </option>
-  ));
-  return (
-    <>
-      <p>
-        Simulation only. Compare undirected cable reachability before and after
-        one device fails. Routing and power dependencies are excluded.
-      </p>
-      <label>
-        Origin
-        <select value={root} onChange={(e) => setRoot(e.target.value)}>
-          <option value="">Choose device</option>
-          {choices}
-        </select>
-      </label>
-      <label>
-        Failed device
-        <select value={failed} onChange={(e) => setFailed(e.target.value)}>
-          <option value="">Choose device</option>
-          {choices}
-        </select>
-      </label>
-      {root && failed && (
-        <section>
-          <h3>Lost reachability including failed device</h3>
-          {impact(p, root, failed)
-            .map((d) => d.Name)
-            .join(", ") || "No change"}
-        </section>
-      )}
-    </>
-  );
-}
 function App() {
-  const feed = useTelemetry();
+  const { t } = useLanguage();
+  const [plan, set] = useState<Plan>();
+  const feed = useTelemetry(desktop ? 0 : (plan?.SiteID ?? 0));
   const adapters = new Map(
     (feed.frames.at(-1) ?? [])
       .filter((a) => a.MAC)
       .map((a) => [a.Name + " | " + a.MAC, a]),
   );
-  const [page, nav] = useState(0),
-    [light, theme] = useState(false),
-    [plan, set] = useState<Plan>(),
+  const [page, nav] = useState(8),
+    [light, theme] = useState(
+      () => localStorage.getItem("vision-theme") !== "dark",
+    ),
+    [range, span] = useState(5 * 60000),
     [error, fail] = useState(""),
     [busy, lock] = useState(false);
   useEffect(() => {
-    window.go?.application.Workspace.Load()
+    bridge.application.Workspace.Load()
       .then(set)
       .catch((e) => fail(String(e)));
-    if (!window.go)
-      fail("Open the SmartInnovate desktop app to access local data.");
   }, []);
   const edit: Edit = async (patch) => {
     if (!plan || busy) return false;
@@ -103,7 +51,11 @@ function App() {
     fail("");
     try {
       const next = { ...plan, ...patch };
-      next.Revision = await window.go.application.Workspace.Save(next);
+      next.Revision = await bridge.application.Workspace.Patch(
+        plan.SiteID,
+        plan.Revision,
+        JSON.stringify(patch),
+      );
       set(next);
       return true;
     } catch (e) {
@@ -113,82 +65,129 @@ function App() {
       lock(false);
     }
   };
+  const { view, floor, save, select } = useFloor(plan, edit);
+  const [filter, setFilter] = useState(""),
+    [mini, collapse] = useState(false);
+  const go: Go = (i, q = "") => {
+    if (!busy) {
+      nav(i);
+      setFilter(q);
+      fail("");
+      if (matchMedia("(max-width: 780px)").matches) collapse(false);
+    }
+  };
+  const latest = feed.frames.at(-1) ?? [],
+    live = signals(latest, feed.now);
+  async function open(id: number, name?: string) {
+    if (busy) return;
+    lock(true);
+    fail("");
+    try {
+      const api = bridge.application.Workspace;
+      const next = await (id ? api.OpenSite(id) : api.CreateSite(name ?? ""));
+      set(next);
+      select("");
+      nav(8);
+      setFilter("");
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      lock(false);
+    }
+  }
   return (
-    <div className={light ? "shell light" : "shell"}>
-      <aside>
-        <h3>
-          <RadioTower />
-          SmartInnovate
-        </h3>
-        <p>Network Vision Enterprise</p>
-        {pages.map((name, i) => {
-          const Icon = icons[i];
-          return (
-            <button
-              key={name}
-              disabled={busy}
-              className={page === i ? "current" : ""}
-              onClick={() => {
-                nav(i);
-                fail("");
-              }}
-            >
-              <Icon />
-              {name}
-            </button>
-          );
-        })}
-        <button onClick={() => theme(!light)}>
-          <Sun />
-          {light ? "Dark" : "Light"} theme
-        </button>
-      </aside>
+    <div
+      className={
+        "shell vision " + (light ? "light " : "") + (mini ? "mini" : "")
+      }
+    >
+      <Sidebar go={go} page={page} filter={filter} busy={busy} />
       <main>
-        <header>
-          <h1>{pages[page]}</h1>
-          <span>
-            {plan?.Site} · {busy ? "Saving…" : "Local workspace"}
-          </span>
-        </header>
+        {plan && (
+          <Toolbar
+            p={plan}
+            go={go}
+            live={!!totals(latest, feed.now)}
+            collapse={() => collapse(!mini)}
+            open={open}
+            busy={busy}
+            light={light}
+            toggle={() => {
+              localStorage.setItem("vision-theme", light ? "dark" : "light");
+              theme(!light);
+            }}
+            range={range}
+            span={span}
+          />
+        )}
+        {page !== 8 && (
+          <header>
+            <h1>{t(pages[page])}</h1>
+            <span>{busy ? "Saving..." : plan?.Site}</span>
+          </header>
+        )}
         {error && <strong role="alert">{error}</strong>}
         {plan && (
-          <fieldset disabled={busy}>
-            {page >= 1 &&
-              page <= 5 &&
-              plan.Devices.filter((d) => d.LocalAdapter).map((d) => {
-                const a = adapters.get(d.LocalAdapter),
-                  status = a ? state(a, feed.now) : "Missing";
-                return (
-                  <section className="adapter" key={d.ID}>
-                    <div>
-                      <b>{d.Name}</b>
-                      <code>{d.LocalAdapter}</code>
-                    </div>
-                    <div>
-                      {a && status === "Measured" && (
-                        <>
-                          <Stream value={a.Rx} />
-                          <Stream value={a.Tx} tx />
-                        </>
-                      )}
-                    </div>
-                    <small>{status}</small>
-                  </section>
-                );
-              })}
-            {page === 0 ? (
-              <Monitor feed={feed} />
+          <fieldset key={plan.SiteID} disabled={busy}>
+            {page >= 1 && page <= 5 && (
+              <BoundAdapters p={plan} adapters={adapters} now={feed.now} />
+            )}
+            {[2, 5, 14].includes(page) && (
+              <Floors p={plan} edit={edit} id={floor} select={select} />
+            )}
+            {page === 16 && desktop ? (
+              <Advisor p={plan} />
+            ) : page === 15 ? (
+              <Neighbours p={plan} items={latest} />
+            ) : page === 13 ? (
+              <Addresses p={plan} edit={edit} />
+            ) : page === 14 ? (
+              <Coverage key={floor} p={view!} edit={save} />
+            ) : page === 10 ? (
+              <Sites open={open} />
+            ) : page === 11 ? (
+              <Ports p={plan} live={live} />
+            ) : page === 12 ? (
+              <Tickets p={plan} edit={edit} live={live} />
+            ) : page === 8 ? (
+              <Dashboard
+                p={plan}
+                frames={feed.frames}
+                now={feed.now}
+                go={go}
+                range={range}
+              />
+            ) : page === 9 ? (
+              <Timeline
+                key={plan.SiteID}
+                p={plan}
+                frames={feed.frames}
+                now={feed.now}
+                go={go}
+              />
+            ) : page === 0 ? (
+              <Monitor
+                key={filter}
+                history={filter === "history"}
+                feed={feed}
+              />
             ) : page === 1 ? (
-              <Inventory p={plan} edit={edit} adapters={[...adapters.keys()]} />
+              <Inventory
+                key={filter}
+                initial={filter}
+                p={plan}
+                edit={edit}
+                adapters={[...adapters.keys()]}
+              />
             ) : page === 2 ? (
-              <Drawing p={plan} edit={edit} />
+              <Drawing key={floor} live={live} p={view!} edit={save} />
             ) : page === 3 ? (
               <Links p={plan} edit={edit} />
             ) : page === 4 ? (
-              <Racks p={plan} />
+              <Racks live={live} p={plan} />
             ) : page === 5 ? (
               <Suspense fallback="Loading scene…">
-                <Twin p={plan} />
+                <Twin key={floor} live={live} p={view!} />
               </Suspense>
             ) : page === 6 ? (
               <Study p={plan} />
@@ -201,47 +200,8 @@ function App() {
     </div>
   );
 }
-function Costs({ p }: { p: Plan }) {
-  const rows = [...p.Devices, ...p.Cables];
-  return (
-    <>
-      <p>Equipment and cable estimates · LKR</p>
-      {rows.map((d) => (
-        <section key={d.ID}>
-          {"Name" in d ? d.Name : d.Medium} · {(d.CostCents / 100).toFixed(2)}
-        </section>
-      ))}
-      <h2>
-        Total LKR{" "}
-        {(rows.reduce((sum, d) => sum + d.CostCents, 0) / 100).toFixed(2)}
-      </h2>
-    </>
-  );
-}
-function Racks({ p }: { p: Plan }) {
-  const racks = new Set(p.Devices.map((d) => d.Rack).filter(Boolean));
-  return (
-    <>
-      <p>Assign a rack and unit range in Inventory. Each rack has 42 units.</p>
-      <div className="racks">
-        {[...racks].map((r) => (
-          <section key={r}>
-            <h3>{r}</h3>
-            {Array.from({ length: 42 }, (_, i) => {
-              const u = 42 - i,
-                d = p.Devices.find(
-                  (d) => d.Rack === r && u >= d.U && u < d.U + d.Height,
-                );
-              return (
-                <code key={u} className={d ? "occupied" : ""}>
-                  U{u}　{d?.Name}
-                </code>
-              );
-            })}
-          </section>
-        ))}
-      </div>
-    </>
-  );
-}
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <Login>
+    <App />
+  </Login>,
+);

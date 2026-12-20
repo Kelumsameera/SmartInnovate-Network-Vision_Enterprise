@@ -1,8 +1,10 @@
+import { route, colour, type Snapshot } from "./Operations";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { Plan, Point } from "./model";
-export default function Twin({ p }: { p: Plan }) {
+export default function Twin({ p, live }: { p: Plan; live: Snapshot }) {
+  const update = useRef<(l: Snapshot) => void>(() => {});
   const host = useRef<HTMLDivElement>(null),
     [error, fail] = useState(false);
   useEffect(() => {
@@ -41,6 +43,7 @@ export default function Twin({ p }: { p: Plan }) {
         mesh.setMatrixAt(i, x.matrix);
       });
       scene.add(mesh);
+      return mesh;
     }
     function box(
       x: number,
@@ -72,16 +75,32 @@ export default function Twin({ p }: { p: Plan }) {
       0x9db4c7,
       p.Walls.map((w) => line(w.A, w.B, 38, 5, 19)),
     );
-    boxes(
-      0x35dfef,
+    const devices = boxes(
+      0xffffff,
       p.Devices.map((d) => box(d.X, 14, d.Y, 22, 28, 22)),
     );
     const ids = new Map(p.Devices.map((d) => [d.ID, d]));
     boxes(
       0xffab47,
-      p.Cables.map((c) => line(ids.get(c.From)!, ids.get(c.To)!, 3, 3, 12)),
+      p.Cables.flatMap((c) => {
+        const pts = route(c, ids);
+        return pts.slice(1).map((b, i) => line(pts[i], b, 3, 3, 12));
+      }),
     );
     const draw = () => renderer.render(scene, camera);
+    update.current = (snapshot) => {
+      if (!devices) return;
+      p.Devices.forEach((d, i) => {
+        devices.setColorAt(
+          i,
+          new T.Color(
+            d.LocalAdapter ? colour(snapshot.get(d.LocalAdapter)) : "#35dfef",
+          ),
+        );
+      });
+      if (devices.instanceColor) devices.instanceColor.needsUpdate = true;
+      draw();
+    };
     const resize = new ResizeObserver(() => {
       if (!el.clientHeight) return;
       camera.aspect = el.clientWidth / el.clientHeight;
@@ -92,6 +111,7 @@ export default function Twin({ p }: { p: Plan }) {
     resize.observe(el);
     controls.addEventListener("change", draw);
     return () => {
+      update.current = () => {};
       resize.disconnect();
       controls.dispose();
       scene.traverse((o) => {
@@ -105,11 +125,12 @@ export default function Twin({ p }: { p: Plan }) {
       renderer.domElement.remove();
     };
   }, [p]);
+  useEffect(() => update.current(live), [p, live]);
   return (
     <>
       <p>
-        Drag to orbit · Scroll to zoom · Cyan devices and amber cables · Heights
-        are schematic
+        Drag to orbit · Scroll to zoom · Green active adapter, red down, grey
+        unavailable, amber cables · Heights are schematic
       </p>
       {error && <strong>WebGL unavailable. Use Floor plan.</strong>}
       <div ref={host} style={{ height: "65vh" }} />

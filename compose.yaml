@@ -1,0 +1,11 @@
+services:
+  vision:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:8443:8443"]
+    command: ["-listen",":8443","-data","/data","-config","/private/accounts.json","-cert","/private/server.crt","-key","/private/server.key"]
+    volumes:
+      - "${VISION_PRIVATE:?Set an absolute private configuration directory}:/private:ro"
+      - "${VISION_DATA:?Set a private writable data directory}:/data"

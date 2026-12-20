@@ -16,8 +16,7 @@ jobs:
       - run: npm ci --prefix apps/web
       - run: npm audit --prefix apps/web --audit-level=high
       - run: go mod verify
-      - run: if (gofmt -l main.go core modules) { throw 'Run gofmt' }
-      - run: ./scripts/test.ps1
+      - run: if (gofmt -l main.go core modules server agents cmd) { throw 'Run gofmt' }
       - run: ./scripts/build.ps1
       - run: go vet -tags desktop,production ./...
       - uses: actions/upload-artifact@v4

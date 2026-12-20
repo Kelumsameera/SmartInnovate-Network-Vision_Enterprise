@@ -1,5 +1,7 @@
+import { http, desktop, bridge } from "./transport";
+import { decodeRecording } from "./recording";
 import { useState, useEffect } from "react";
-import { type Adapter, flow, state } from "./model";
+import { type Adapter, type Plan, flow, state } from "./model";
 import { ArrowDownLeft, ArrowUpRight, Network } from "lucide-react";
 function rate(n: number) {
   return n >= 1e6
@@ -8,7 +10,7 @@ function rate(n: number) {
       ? (n / 1000).toFixed(1) + " kbps"
       : Math.round(n) + " bps";
 }
-export function Stream({ value, tx = false }: { value: number; tx?: boolean }) {
+function Stream({ value, tx = false }: { value: number; tx?: boolean }) {
   const level = flow(value);
   return (
     <div className={tx ? "tx" : "rx"}>
@@ -37,21 +39,73 @@ export function Stream({ value, tx = false }: { value: number; tx?: boolean }) {
     </div>
   );
 }
-export function useTelemetry() {
+/** Readings of adapters explicitly linked to inventory records. */
+export function BoundAdapters({
+  p,
+  adapters,
+  now,
+}: {
+  p: Plan;
+  adapters: Map<string, Adapter>;
+  now: number;
+}) {
+  return p.Devices.filter((d) => d.LocalAdapter).map((d) => {
+    const a = adapters.get(d.LocalAdapter),
+      status = a ? state(a, now) : "Missing";
+    return (
+      <section className="adapter" key={d.ID}>
+        <div>
+          <b>{d.Name}</b>
+          <code>{d.LocalAdapter}</code>
+        </div>
+        <div>
+          {a && status === "Measured" && (
+            <>
+              <Stream value={a.Rx} />
+              <Stream value={a.Tx} tx />
+            </>
+          )}
+        </div>
+        <small>{status}</small>
+      </section>
+    );
+  });
+}
+export function useTelemetry(site: number) {
+  const [saving, save] = useState(false);
+  const [owner, assign] = useState(site);
   const [frames, set] = useState<Adapter[][]>([]),
     [now, tick] = useState(Date.now()),
     [error, fail] = useState(false);
   useEffect(() => {
+    set([]);
+    assign(site);
     let active = true,
       timer: number;
+    let pushed = 0;
+    function accept(a: Adapter[]) {
+      if (!active) return;
+      set((prev) =>
+        !desktop &&
+        prev.length &&
+        (prev.at(-1)?.[0]?.At ?? 0) >= (a[0]?.At ?? 0)
+          ? prev
+          : [...prev.slice(-299), a],
+      );
+      fail(false);
+      tick(Date.now());
+    }
+    const stop =
+      !desktop && site
+        ? http.subscribe(site, (a) => {
+            pushed = Date.now();
+            accept(a);
+          })
+        : undefined;
     async function read() {
       try {
-        const a = await window.go.monitoring.Monitor.Interfaces();
-        if (active) {
-          set((prev) => [...prev.slice(-299), a]);
-          fail(false);
-          tick(Date.now());
-        }
+        if (Date.now() - pushed > 5000)
+          accept(await bridge.monitoring.Monitor.Interfaces());
       } catch {
         if (active) fail(true);
       } finally {
@@ -62,15 +116,47 @@ export function useTelemetry() {
     const clock = setInterval(() => tick(Date.now()), 1000);
     return () => {
       active = false;
+      stop?.();
       clearTimeout(timer);
       clearInterval(clock);
     };
-  }, []);
-  return { frames, now, error };
+  }, [site]);
+  return { frames: owner === site ? frames : [], now, error, saving, save };
 }
-export function Monitor({ feed }: { feed: ReturnType<typeof useTelemetry> }) {
+export function Monitor({
+  feed,
+  history,
+}: {
+  feed: ReturnType<typeof useTelemetry>;
+  history: boolean;
+}) {
   const { frames, now, error } = feed;
-  const [recording, freeze] = useState<Adapter[][]>(),
+  const [speed, pace] = useState(1),
+    [message, notify] = useState("");
+  async function archive() {
+    try {
+      const a = await bridge.monitoring.Monitor.History();
+      if (!a.length) {
+        notify("No saved frames yet");
+        return;
+      }
+      notify("");
+      freeze(a);
+      source(false);
+      seek(0);
+      play(false);
+    } catch (e) {
+      notify(String(e));
+    }
+  }
+
+  const [external, source] = useState(false),
+    [invalid, warn] = useState(false);
+  const [recording, freeze] = useState<Adapter[][] | undefined>(() =>
+      history && frames.some((f) => f.length)
+        ? frames.filter((f) => f.length)
+        : undefined,
+    ),
     [index, seek] = useState(0),
     [playing, play] = useState(false);
   useEffect(() => {
@@ -80,19 +166,61 @@ export function Monitor({ feed }: { feed: ReturnType<typeof useTelemetry> }) {
       return;
     }
     const gap = recording[index + 1][0].At - recording[index][0].At;
-    const timer = setTimeout(
-      () => seek(index + 1),
-      Math.max(50, Math.min(60000, gap)),
-    );
+    let remaining = Math.max(0, gap / speed),
+      timer: number;
+    function schedule() {
+      const delay = Math.min(remaining, 2147483647);
+      remaining -= delay;
+      timer = window.setTimeout(
+        () => (remaining > 0 ? schedule() : seek(index + 1)),
+        delay,
+      );
+    }
+    schedule();
     return () => clearTimeout(timer);
-  }, [recording, index, playing]);
+  }, [recording, index, playing, speed]);
   const items = recording?.[index] ?? frames.at(-1) ?? [];
   return (
     <>
       <div className="row">
+        {desktop && (
+          <button
+            onClick={async () => {
+              try {
+                await bridge.monitoring.Monitor.Recording(!feed.saving);
+                feed.save(!feed.saving);
+                notify("");
+              } catch (e) {
+                notify(String(e));
+              }
+            }}
+          >
+            {feed.saving
+              ? "Stop saving host readings"
+              : "Save host readings locally"}
+          </button>
+        )}
+        <button onClick={archive}>Open saved history</button>
+        {message && <span>{message}</span>}
         {recording ? (
           <>
-            <b>Historical · {new Date(items[0].At).toLocaleTimeString()}</b>
+            <label>
+              Speed
+              <select
+                value={speed}
+                onChange={(e) => pace(Number(e.target.value))}
+              >
+                {[0.5, 1, 2, 5, 10, 60].map((n) => (
+                  <option key={n} value={n}>
+                    {n}x
+                  </option>
+                ))}
+              </select>
+            </label>
+            <b>
+              Historical {external ? "(imported, unverified)" : "(local)"} ·{" "}
+              {new Date(items[0].At).toLocaleString()}
+            </b>
             <input
               aria-label="Recorded sample"
               type="range"
@@ -116,6 +244,7 @@ export function Monitor({ feed }: { feed: ReturnType<typeof useTelemetry> }) {
               className="primary"
               onClick={() => {
                 freeze(undefined);
+                source(false);
                 play(false);
               }}
             >
@@ -124,6 +253,31 @@ export function Monitor({ feed }: { feed: ReturnType<typeof useTelemetry> }) {
           </>
         ) : (
           <>
+            <label>
+              Open agent recording
+              <input
+                type="file"
+                accept=".json"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  e.target.value = "";
+                  try {
+                    if (file.size > 8388608) throw Error();
+                    freeze(decodeRecording(await file.text()));
+                    source(true);
+                    play(false);
+                    seek(0);
+                    warn(false);
+                  } catch {
+                    warn(true);
+                  }
+                }}
+              />
+            </label>
+            {invalid && (
+              <strong>Invalid recording or file exceeds 8 MiB</strong>
+            )}
             <b>Live · {frames.length} samples</b>
             <button
               disabled={frames.filter((f) => f.length).length < 2}
@@ -138,11 +292,18 @@ export function Monitor({ feed }: { feed: ReturnType<typeof useTelemetry> }) {
         )}
       </div>
       <p>
-        Local interfaces · Approximate 2 second interval · Operating system
-        counters
+        {external
+          ? "Imported adapter history"
+          : desktop
+            ? "Local interfaces"
+            : "Site agent"}{" "}
+        · Approximate 2 second interval ·{" "}
+        {items.some((a) => a.Source === "SNMPv3")
+          ? "Agent-reported SNMPv3 counters"
+          : "Operating system counters"}
       </p>
       {error && <strong>Live interface sampling failed. Retrying…</strong>}
-      {!items.length && !error && "Reading local adapters…"}
+      {!items.length && !error && "Waiting for adapter samples…"}
       {items.map((a) => {
         const s = state(a, recording ? a.At : now);
         return (
@@ -153,6 +314,14 @@ export function Monitor({ feed }: { feed: ReturnType<typeof useTelemetry> }) {
                 {a.Name}
               </h3>
               <code>{a.MAC}</code>
+              {a.Source === "SNMPv3" && (
+                <code>
+                  IF-MIB /{" "}
+                  {a.SpeedMbps ? a.SpeedMbps + " Mbps" : "Speed unknown"} /
+                  Advertised LLDP {a.LLDP || "unknown"} / CDP{" "}
+                  {a.CDP || "unknown"}
+                </code>
+              )}
               {a.Addresses.map((ip) => (
                 <code key={ip}>{ip}</code>
               ))}
