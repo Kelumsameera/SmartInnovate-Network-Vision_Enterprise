@@ -4,18 +4,15 @@
 body {
   margin: 0;
   font:
-    15px "Segoe UI",
+    15px "Segoe UI Variable Text",
+    "Segoe UI",
+    system-ui,
     sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 .shell {
-  --bg: #091321;
-  --panel: #102038;
-  --line: #253b55;
-  --ink: #ecf5ff;
-  --muted: #a6bdd5;
-  --cyan: #44e3ed;
-  --blue: #77aaff;
   color-scheme: dark;
+  font-family: var(--font-text);
   display: grid;
   grid-template-columns: 224px minmax(0, 1fr);
   min-height: 100vh;
@@ -24,13 +21,11 @@ body {
 }
 .light {
   color-scheme: light;
-  --bg: #eef4fa;
-  --panel: white;
-  --line: #cedeee;
-  --ink: #112741;
-  --muted: #455c72;
-  --cyan: #007282;
-  --blue: #245abd;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
 }
 aside {
   padding: 25px 15px;
@@ -74,7 +69,7 @@ select {
   color: inherit;
   background: var(--bg);
   padding: 10px 13px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm, 8px);
   border: 1px solid var(--line);
   max-width: 100%;
 }
@@ -93,8 +88,13 @@ button:hover,
   background: var(--line);
 }
 .primary {
-  background: #195ce0;
-  color: white;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.primary:hover {
+  background: color-mix(in srgb, var(--accent) 86%, var(--ink));
+  color: var(--accent-ink);
 }
 button svg,
 .rx svg:first-child,
@@ -108,11 +108,12 @@ main {
 header {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 h1 {
-  font-size: 28px;
-  letter-spacing: -0.7px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
 }
 p,
 span,
@@ -139,7 +140,7 @@ form,
   background: var(--panel);
   border: 1px solid var(--line);
   margin: 12px 0;
-  border-radius: 9px;
+  border-radius: var(--radius, 12px);
 }
 .adapter {
   display: grid;
@@ -237,9 +238,13 @@ input[type="checkbox"] {
 }
 strong {
   display: block;
-  background: #832e30;
-  color: white;
-  padding: 12px;
+  background: color-mix(in srgb, var(--offline) 12%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--offline) 45%, var(--line));
+  border-left: 4px solid var(--offline);
+  border-radius: var(--radius-sm, 8px);
+  color: var(--ink);
+  font-weight: 500;
+  padding: 11px 14px;
 }
 @media (max-width: 1050px) {
   .shell {

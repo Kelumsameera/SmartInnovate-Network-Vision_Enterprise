@@ -20,7 +20,7 @@ func (w *Workspace) Patch(id, rev int64, raw string) (int64, error) {
 	}
 	for k, v := range fields {
 		switch k {
-		case "Floors", "Devices", "Cables", "Walls", "Scale", "Subnets", "Tickets", "Background":
+		case "Floors", "Devices", "Cables", "Walls", "Marks", "Scale", "Subnets", "Tickets", "Background":
 		default:
 			return 0, errors.New("Unknown or protected property")
 		}
@@ -39,6 +39,9 @@ func (w *Workspace) Patch(id, rev int64, raw string) (int64, error) {
 	}
 	if fields["Walls"] != nil {
 		p.Walls = nil
+	}
+	if fields["Marks"] != nil {
+		p.Marks = nil
 	}
 	if fields["Subnets"] != nil {
 		p.Subnets = nil

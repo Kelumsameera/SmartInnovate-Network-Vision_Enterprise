@@ -1,12 +1,24 @@
 import { useLanguage } from "./locale";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { desktop, http } from "./transport";
 export function Login({ children }: { children: ReactNode }) {
   const [ready, set] = useState(desktop),
     [error, fail] = useState(""),
     [busy, lock] = useState(false);
   const { t, si, toggleLanguage } = useLanguage();
+  // Dev server only: sign in with the local development token. Empty in production builds.
+  const devToken = import.meta.env.DEV ? import.meta.env.VITE_DEV_TOKEN : "";
+  const [auto, tryAuto] = useState(!desktop && !!devToken);
+  useEffect(() => {
+    if (!auto) return;
+    http
+      .login(devToken, "")
+      .then(() => set(true))
+      .catch((e) => fail("Automatic development sign-in failed: " + e))
+      .finally(() => tryAuto(false));
+  }, []);
   if (ready) return <>{children}</>;
+  if (auto) return null;
   return (
     <main
       className="shell light signIn"
@@ -37,12 +49,14 @@ export function Login({ children }: { children: ReactNode }) {
         }}
       >
         <div>
-          <img src="/brand/mark.svg" width="62" alt="" />
-          <h1>SmartInnovate</h1>
-          <button type="button" onClick={toggleLanguage}>
-            {si ? "English" : "\u0dc3\u0dd2\u0d82\u0dc4\u0dbd"}
-          </button>
-          <p>Network Vision Enterprise · Secure server</p>
+          <div className="signInHead">
+            <img src="/brand/mark.svg" width="52" height="52" alt="" />
+            <button type="button" onClick={toggleLanguage}>
+              {si ? "English" : "\u0dc3\u0dd2\u0d82\u0dc4\u0dbd"}
+            </button>
+          </div>
+          <h1>SmartInnovate Network Vision</h1>
+          <p>Sign in to the secure server with your access token.</p>
           <label>
             {t("Access token")}
             <input

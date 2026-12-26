@@ -9,22 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import {
-  BrickWallShield,
-  Cctv,
-  Cpu,
-  EthernetPort,
-  Globe,
   LocateFixed,
   Minus,
-  Monitor,
-  Network,
   Pause,
   Play,
   Plus,
-  Router,
-  ScanBarcode,
-  Server,
-  Wifi,
 } from "lucide-react";
 import { MapPainter, scheduler, type Halo, type Viewport } from "./animation";
 import { useLanguage } from "./locale";
@@ -50,19 +39,8 @@ import {
   type Status,
 } from "./status";
 
-const categoryIcon: Record<Category, typeof Globe> = {
-  internet: Globe,
-  firewall: BrickWallShield,
-  router: Router,
-  core: Network,
-  switch: EthernetPort,
-  server: Server,
-  gateway: Cpu,
-  camera: Cctv,
-  wireless: Wifi,
-  scanner: ScanBarcode,
-  device: Monitor,
-};
+export { categoryIcon } from "./icons";
+import { categoryIcon } from "./icons";
 const glyph: Record<Status, string> = {
   online: "✓",
   warning: "!",
@@ -209,6 +187,9 @@ function step(e: KeyboardEvent, ids: string[], current: string) {
   return ids[Math.max(0, Math.min(ids.length - 1, next))];
 }
 
+const inferredId = (p: InferredLink) =>
+  "inferred:" + p.from + "/" + p.to + "/" + (p.port ?? "");
+const noLinks: InferredLink[] = [];
 interface InferredLink {
   from: string;
   to: string;
@@ -221,7 +202,7 @@ export function NetworkMap({
   layout,
   root,
   traced,
-  inferred = [],
+  inferred = noLinks,
   empty,
   actions,
 }: {
@@ -260,9 +241,28 @@ export function NetworkMap({
       scheduler.subscribe,
       () => scheduler.reduced,
     );
+  // Discovered links join the layout so they are ranked and routed like cables.
   const scene = useMemo(
-    () => buildScene(graph, layout, root),
-    [graph, layout, root],
+    () =>
+      buildScene(
+        {
+          nodes: graph.nodes,
+          links: [
+            ...graph.links,
+            ...inferred.map((p) => ({
+              id: inferredId(p),
+              from: p.from,
+              to: p.to,
+              portA: "",
+              portB: "",
+              medium: p.protocol,
+            })),
+          ],
+        },
+        layout,
+        root,
+      ),
+    [graph, inferred, layout, root],
   );
   const index = useMemo(() => {
     const nodes = new Map(graph.nodes.map((n) => [n.id, n])),
@@ -433,7 +433,7 @@ export function NetworkMap({
     <div className="mapFrame">
       <div
         ref={surface}
-        className={"netmap " + (hotNodes.size ? "focusing" : "")}
+        className={"netmap " + (hotNodes.size ? "focusing " : "") + (paused ? "paused" : "")}
         onPointerDown={(e) => {
           if (e.button === 0)
             drag.current = {
@@ -497,23 +497,20 @@ export function NetworkMap({
         <svg ref={wireLayer} className="wires">
           <g transform={place} role="group" aria-label={t("Cables")}>
             {inferred.map((p) => {
-              const a = scene.boxes.get(p.from),
-                b = scene.boxes.get(p.to);
+              const wire = scene.wires.get(inferredId(p));
               return (
-                a &&
-                b && (
-                  <line
-                    key={p.from + "/" + p.port}
+                wire && (
+                  <path
+                    key={inferredId(p)}
                     className="inferred"
-                    x1={a.x}
-                    y1={a.y}
-                    x2={b.x}
-                    y2={b.y}
+                    d={"M" + wire.points.map((q) => q.x + " " + q.y).join("L")}
                   >
                     <title>
-                      Inferred {p.protocol} neighbour on {p.port} (unverified)
+                      {p.protocol === "Subnet"
+                        ? `Discovered on the same subnet as the gateway (${p.port})`
+                        : `Inferred ${p.protocol} neighbour on ${p.port} (unverified)`}
                     </title>
-                  </line>
+                  </path>
                 )
               );
             })}

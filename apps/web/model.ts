@@ -1,3 +1,4 @@
+import { stale } from "./telemetry";
 export interface Point {
   X: number;
   Y: number;
@@ -17,6 +18,12 @@ export interface Device extends Point {
   LocalAdapter: string;
   MAC: string;
   CostCents: number;
+  /** Floor plan rotation in degrees, 0 to 359. Absent means 0. */
+  Angle?: number;
+  /** Floor plan size factor, 0.5 to 4. Absent or 0 means 1. */
+  Size?: number;
+  /** Locked components ignore moves, alignment and deletion on the floor plan. */
+  Locked?: boolean;
 }
 export interface Cable {
   Route?: Point[] | null;
@@ -31,6 +38,18 @@ export interface Cable {
   /** Documented port speeds in Mbps. 0 or absent means undocumented. */
   SpeedA?: number;
   SpeedB?: number;
+  /** Optional tag drawn beside the cable on the floor plan, up to 60 characters. */
+  Label?: string;
+}
+/** A door or text label drawn on a floor plan. Width and Size are plan units. */
+export interface Mark extends Point {
+  ID: string;
+  Kind: "Door" | "Label";
+  Text: string;
+  Angle: number;
+  Width: number;
+  Size: number;
+  Flip: boolean;
 }
 export interface Site {
   ID: number;
@@ -50,6 +69,7 @@ export interface Plan {
         Name: string;
         Scale: number;
         Walls: Plan["Walls"];
+        Marks?: Mark[] | null;
       }[]
     | null;
   Subnets?: { Prefix: string; VLAN: number; Department: string }[] | null;
@@ -64,6 +84,7 @@ export interface Plan {
   Background: string;
   Scale: number;
   Walls: { A: Point; B: Point }[];
+  Marks?: Mark[] | null;
 }
 export interface Adapter {
   Source?: string;
@@ -86,6 +107,22 @@ export interface Neighbour {
   IP: string;
   MAC: string;
   State: string;
+  Vendor?: string;
+  Host?: string;
+}
+export interface Host extends Neighbour {
+  Ports: number[] | null;
+  Alive: boolean;
+}
+export interface Flow {
+  Remote: string;
+  Host: string;
+  Ports: number[] | null;
+  Locals: number[] | null;
+  Processes: string[] | null;
+  Connections: number;
+  Private: boolean;
+  Listen: boolean;
 }
 declare global {
   interface Window {
@@ -108,6 +145,12 @@ declare global {
             cidr: string,
             approved: boolean,
           ): Promise<Neighbour[]>;
+          Scan(
+            adapter: string,
+            cidr: string,
+            approved: boolean,
+          ): Promise<Host[]>;
+          Flows(): Promise<Flow[]>;
           Cancel(): Promise<void>;
         };
       };
@@ -133,7 +176,7 @@ declare global {
   }
 }
 export function state(a: Adapter, now: number) {
-  if (now - a.At > 6000 || now < a.At) return "Stale";
+  if (stale(a.At, now)) return "Stale";
   if (!a.Up) return "Down";
   return a.Measured ? "Measured" : "Unknown";
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-type Entry struct{ IP, MAC, State string }
+type Entry struct{ IP, MAC, State, Vendor, Host string }
 type Source interface {
 	Read(context.Context, string) ([]Entry, error)
 }
@@ -20,6 +20,7 @@ type Service struct {
 	src    Source
 	cancel context.CancelFunc
 	last   time.Time
+	swept  time.Time
 }
 
 func New(src Source) *Service { return &Service{src: src} }
@@ -52,6 +53,21 @@ func (s *Service) Observe(adapter, cidr string, approved bool) ([]Entry, error) 
 	if e != nil {
 		return nil, e
 	}
+	out := clean(rows, prefix)
+	if len(out) > 1024 {
+		return nil, errors.New("Choose a smaller scope (1024 observations maximum)")
+	}
+	names := hostnames(ctx)
+	for i := range out {
+		out[i].Vendor = Vendor(out[i].MAC)
+		out[i].Host = names[out[i].IP]
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].IP < out[j].IP })
+	return out, nil
+}
+
+// clean keeps unique unicast IPv4/IPv6 neighbours inside prefix with a real MAC.
+func clean(rows []Entry, prefix netip.Prefix) []Entry {
 	out := []Entry{}
 	seen := map[string]bool{}
 	for _, r := range rows {
@@ -68,11 +84,10 @@ func (s *Service) Observe(adapter, cidr string, approved bool) ([]Entry, error) 
 			continue
 		}
 		seen[key] = true
-		out = append(out, Entry{ip.String(), strings.ToLower(mac.String()), r.State})
-		if len(out) > 1024 {
-			return nil, errors.New("Choose a smaller scope (1024 observations maximum)")
+		out = append(out, Entry{IP: ip.String(), MAC: strings.ToLower(mac.String()), State: r.State})
+		if len(out) > 4096 {
+			break
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].IP < out[j].IP })
-	return out, nil
+	return out
 }

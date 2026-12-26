@@ -73,6 +73,13 @@ const tier: Record<Category, number> = {
   camera: 5,
   wireless: 5,
   scanner: 5,
+  desktop: 5,
+  laptop: 5,
+  printer: 5,
+  plc: 5,
+  iot: 5,
+  rack: 4,
+  ups: 4,
   device: 5,
 };
 
@@ -386,12 +393,50 @@ class SceneBuilder {
           { x: b.stub[1].x, y },
         ];
       }
+      if (!middle.length)
+        middle = this.detour(a.stub[1], b.stub[1], a.box, b.box, lane++);
       wires.set(l.id, {
         points: [...a.stub, ...middle, ...[...b.stub].reverse()],
         labels: [a.label!, b.label!],
       });
     }
     return wires;
+  }
+  /** Bends a wire around any box lying on the straight run between its ends. */
+  private detour(p: XY, q: XY, a: Box, b: Box, lane: number): XY[] {
+    const pad = 28 + (lane % 4) * 6,
+      hit = (r: Box) => {
+        // Sample the segment; boxes are large next to the step size.
+        for (let t = 0.05; t < 0.96; t += 0.05) {
+          const x = p.x + (q.x - p.x) * t,
+            y = p.y + (q.y - p.y) * t;
+          if (Math.abs(x - r.x) < r.w / 2 + 4 && Math.abs(y - r.y) < r.h / 2 + 4)
+            return true;
+        }
+        return false;
+      };
+    const blocking = [...this.boxes.values()].filter(
+      (r) => r !== a && r !== b && hit(r),
+    );
+    if (!blocking.length) {
+      if (Math.abs(p.x - q.x) < 1 || Math.abs(p.y - q.y) < 1) return [];
+      // Square the run: down to a shared level, across, then into the far end.
+      const y = (p.y + q.y) / 2 + ((lane % 3) - 1) * 5;
+      return [
+        { x: p.x, y },
+        { x: q.x, y },
+      ];
+    }
+    const left = Math.min(...blocking.map((r) => r.x - r.w / 2)) - pad,
+      right = Math.max(...blocking.map((r) => r.x + r.w / 2)) + pad,
+      x = Math.abs(p.x - left) + Math.abs(q.x - left) <
+        Math.abs(p.x - right) + Math.abs(q.x - right)
+        ? left
+        : right;
+    return [
+      { x, y: p.y },
+      { x, y: q.y },
+    ];
   }
   private bounds(wires: Map<string, Wire>) {
     let left = Infinity,

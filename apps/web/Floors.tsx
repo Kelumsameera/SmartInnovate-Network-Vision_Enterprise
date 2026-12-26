@@ -12,6 +12,7 @@ export function project(p: Plan, id: string): Plan {
     ...(f
       ? {
           Walls: f.Walls,
+          Marks: f.Marks ?? [],
           Scale: f.Scale,
           Background: "",
           Site: f.Building + " / " + f.Name,
@@ -30,13 +31,19 @@ function merge(p: Plan, id: string, patch: Partial<Plan>) {
     const changes = new Map(patch.Cables.map((c) => [c.ID, c]));
     result.Cables = p.Cables.map((c) => changes.get(c.ID) ?? c);
   }
-  if (id && (patch.Walls || patch.Scale !== undefined)) {
+  if (id && (patch.Walls || patch.Marks || patch.Scale !== undefined)) {
     result.Floors = p.Floors?.map((f) =>
       f.ID === id
-        ? { ...f, Walls: patch.Walls ?? f.Walls, Scale: patch.Scale ?? f.Scale }
+        ? {
+            ...f,
+            Walls: patch.Walls ?? f.Walls,
+            Marks: patch.Marks ?? f.Marks ?? [],
+            Scale: patch.Scale ?? f.Scale,
+          }
         : f,
     );
     delete result.Walls;
+    delete result.Marks;
     delete result.Scale;
   }
   return result;

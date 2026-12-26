@@ -5,7 +5,7 @@ import { useLanguage } from "./locale";
 import type { Adapter, Plan } from "./model";
 import type { Go } from "./Navigation";
 import { NetworkMap } from "./NetworkMap";
-import { inferredPeers } from "./peers";
+import { inferredPeers, subnetPeers } from "./peers";
 import {
   HOST_LIMIT,
   hostGraph,
@@ -146,13 +146,21 @@ function CableMap({
   traced: ReadonlySet<string>;
   actions: React.ReactNode;
 }) {
+  const { t } = useLanguage();
   const graph = useMemo(() => planGraph(p), [p]);
   const states = useMemo(() => evaluate(p, items, now), [p, items, now]);
-  const peers = useMemo(() => inferredPeers(p, items, now), [p, items, now]);
+  const peers = useMemo(
+    () => [...inferredPeers(p, items, now), ...subnetPeers(p)],
+    [p, items, now],
+  );
   return (
     <>
       {peers.length > 0 && (
-        <small>Dashed line: peer name advertised by SNMP, unverified</small>
+        <small className="maplegend">
+          {t(
+            "Dashed line: discovered connection (same subnet or SNMP neighbour), not a recorded cable",
+          )}
+        </small>
       )}
       <NetworkMap
         {...{ graph, states, layout, traced, actions }}

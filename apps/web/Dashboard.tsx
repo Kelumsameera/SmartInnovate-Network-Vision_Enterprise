@@ -26,27 +26,42 @@ import {
 import { Topology } from "./Topology";
 import { bridge } from "./transport";
 import { Floor } from "./Views";
+import {
+  age,
+  alertSummary,
+  coverage,
+  feedGuidance,
+  feedLabel,
+  type Coverage,
+  type Feed,
+} from "./telemetry";
 
 export function Dashboard({
   p,
   frames,
   now,
+  feed,
   go,
   range,
 }: {
   p: Plan;
   frames: Adapter[][];
   now: number;
+  feed: Feed;
   go: Go;
   range: number;
 }) {
-  const { t } = useLanguage();
+  const { t, f } = useLanguage();
   const items = frames.at(-1) ?? none;
   const states = useMemo(() => evaluate(p, items, now), [p, items, now]);
+  const cover = useMemo(() => coverage(p, states), [p, states]);
   const measured = items
     .filter((a) => state(a, now) === "Measured")
     .sort((a, b) => b.Rx + b.Tx - a.Rx - a.Tx);
   const floor = useMemo(() => project(p, ""), [p]);
+  const guidance = f(feedGuidance(feed), {
+    age: feed.last ? age(now - feed.last) : "",
+  });
   return (
     <div className="dashboard">
       <header className="title">
@@ -61,15 +76,32 @@ export function Dashboard({
           (Asia/Colombo)
         </time>
       </header>
-      <Kpis p={p} states={states} busiest={measured[0]} />
+      {(guidance || cover.unmonitored > 0) && (
+        <div className="card notice" role="status">
+          {guidance && (
+            <p>
+              <b>{t(feedLabel(feed))}.</b> {guidance}
+            </p>
+          )}
+          {cover.unmonitored > 0 && (
+            <p>
+              <b>{f("{n} not monitored", { n: cover.unmonitored })}.</b>{" "}
+              {t(
+                "Devices without a monitoring source stay Unknown. Link one to a reporting adapter in Inventory, or add its switch port to a publisher SNMPv3 port profile.",
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      <Kpis p={p} states={states} cover={cover} feed={feed} busiest={measured[0]} />
       <div className="primaryRow">
         <Topology items={items} now={now} p={p} go={go} />
-        <Alerts list={alerts(p, states)} go={go} />
+        <Alerts list={alerts(p, states)} cover={cover} go={go} />
       </div>
       <div className="dataRow">
         <DeviceTable p={p} states={states} go={go} />
         <div className="stack">
-          <Bandwidth frames={frames} now={now} range={range} />
+          <Bandwidth frames={frames} now={now} range={range} feed={feed} />
           <SiteTraffic p={p} states={states} />
         </div>
       </div>
@@ -80,7 +112,13 @@ export function Dashboard({
             {t("Top Adapters")}
             <button onClick={() => go(0)}>{t("View all")}</button>
           </h3>
-          {!measured.length && <p>Waiting for counters</p>}
+          {!measured.length && (
+            <p>
+              {feed.state === "live"
+                ? t("No adapter reports a rate yet")
+                : t(feedLabel(feed))}
+            </p>
+          )}
           {measured.slice(0, 5).map((a) => (
             <div key={a.Name} className="band">
               <span title={a.Name}>{a.Name}</span>
@@ -111,43 +149,73 @@ function Meter({ value, max }: { value: number; max: number }) {
 function Kpis({
   p,
   states,
+  cover,
+  feed,
   busiest,
 }: {
   p: Plan;
   states: Evaluation;
+  cover: Coverage;
+  feed: Feed;
   busiest?: Adapter;
 }) {
-  const { t } = useLanguage();
+  const { t, f } = useLanguage();
   const all = [...states.nodes.values()].map((s) => s.status),
-    known = all.filter((s) => s !== "unknown").length,
     reachable = all.filter((s) => s === "online" || s === "warning").length;
   const link = p.Cables.flatMap((c) => {
     const r = states.links.get(c.ID)?.rates;
     return r ? [{ c, total: r.in + r.out }] : [];
   }).sort((a, b) => b.total - a.total)[0];
-  const name = (id: string) => p.Devices.find((d) => d.ID === id)?.Name;
+  const name = (id: string) => p.Devices.find((d) => d.ID === id)?.Name ?? id;
+  // Each reason is counted separately so "not monitored" never reads as "stale".
+  const missing = (
+    [
+      ["{n} not monitored", cover.unmonitored],
+      ["{n} stale", cover.stale],
+      ["{n} not reporting", cover.silent],
+    ] as const
+  )
+    .filter(([, n]) => n > 0)
+    .map(([key, n]) => f(key, { n }))
+    .join(" · ");
   const cards: [string, typeof Clock, string, string][] = [
     [
       "Devices reachable",
       Monitor,
-      known ? `${reachable} / ${all.length}` : "–",
-      known < all.length
-        ? `${all.length - known} without a fresh reading`
-        : all.length
-          ? "All documented devices reporting"
-          : "No devices documented",
+      cover.assessed ? `${reachable} / ${cover.assessed}` : "–",
+      missing ||
+        t(
+          cover.total
+            ? "All documented devices reporting"
+            : "No devices documented",
+        ),
     ],
-    ["Average latency", Timer, "–", "Not measured, no latency collector"],
-    ["Packet loss", PackageX, "–", "Not measured, no loss collector"],
+    [
+      "Average latency",
+      Timer,
+      "–",
+      t("Not collected: this version has no latency collector"),
+    ],
+    [
+      "Packet loss",
+      PackageX,
+      "–",
+      t("Not collected: this version has no packet loss collector"),
+    ],
     [
       "Throughput",
       Activity,
       link ? rate(link.total) : busiest ? rate(busiest.Rx + busiest.Tx) : "–",
       link
-        ? `Busiest link: ${name(link.c.From)} to ${name(link.c.To)}`
+        ? f("Busiest link: {a} to {b}", {
+            a: name(link.c.From),
+            b: name(link.c.To),
+          })
         : busiest
-          ? `Busiest adapter: ${busiest.Name}`
-          : "No measured data",
+          ? f("Busiest adapter: {a}", { a: busiest.Name })
+          : feed.state === "live"
+            ? t("No adapter reports a rate yet")
+            : t(feedLabel(feed)),
     ],
   ];
   return (
@@ -166,18 +234,37 @@ function Kpis({
   );
 }
 
-function Alerts({ list, go }: { list: Alert[]; go: Go }) {
-  const { t } = useLanguage();
+function Alerts({
+  list,
+  cover,
+  go,
+}: {
+  list: Alert[];
+  cover: Coverage;
+  go: Go;
+}) {
+  const { t, f } = useLanguage();
+  // A zero is shown only when at least one device was actually assessed.
+  const summary = alertSummary(list.length, cover);
   return (
     <section className="card alerts" aria-label="Alerts">
       <h3>
-        {t("Alerts")} <b className="count">{list.length}</b>
+        {t("Alerts")}{" "}
+        <b
+          className={"count" + (summary.assessed ? "" : " unknown")}
+          title={summary.assessed ? undefined : t("Not assessed")}
+        >
+          {summary.badge}
+        </b>
         <button onClick={() => go(12)}>{t("View all")}</button>
       </h3>
-      {!list.length && (
+      {summary.note && (
         <p>
-          No alerts from the available readings. Unmonitored devices are not
-          checked.
+          {f(summary.note, {
+            a: cover.assessed,
+            n: cover.total - cover.assessed,
+            t: cover.total,
+          })}
         </p>
       )}
       <ul>

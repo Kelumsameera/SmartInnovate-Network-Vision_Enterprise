@@ -129,6 +129,12 @@ class HttpTransport {
         Observe: async () => {
           throw Error("Neighbour cache is available on Windows desktop only");
         },
+        Scan: async () => {
+          throw Error("Active scans run from the Windows desktop app only");
+        },
+        Flows: async () => {
+          throw Error("Connection insight is available on Windows desktop only");
+        },
         Cancel: async () => {},
       },
     },

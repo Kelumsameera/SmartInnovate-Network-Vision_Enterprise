@@ -30,7 +30,7 @@ Then start what you need:
 
 Stop a server with Ctrl+C. If a Go change fails to build, the previous backend keeps running.
 
-The first backend start creates a self-signed localhost certificate and a development admin account. It prints the sign-in token on every start. They are stored in `%LOCALAPPDATA%\SmartInnovate\NetworkVisionDev`, outside the repository, along with the server's data. Your browser warns about the certificate only on port 8443.
+The first backend start creates a self-signed localhost certificate and a development admin account. The frontend dev server signs in with that account automatically, so http://localhost:5173 opens without a login. To sign in to https://localhost:8443 directly, use the token the backend prints at start. They are stored in `%LOCALAPPDATA%\SmartInnovate\NetworkVisionDev`, outside the repository, along with the server's data. Your browser warns about the certificate only on port 8443.
 
 The browser version shows readings only from a publisher agent (see Agents). The desktop app reads this PC's adapters directly.
 

@@ -3,6 +3,7 @@ import { useLanguage } from "./locale";
 import type { Plan } from "./model";
 import type { Go } from "./Navigation";
 import { statusLabel, type Evaluation, type Status } from "./status";
+import { unassessedLabel, type Unassessed } from "./telemetry";
 
 const PAGE = 100;
 const columns = ["Name", "Type", "IP", "Status", "Links"] as const;
@@ -19,6 +20,7 @@ interface Row {
   Type: string;
   IP: string;
   Status: Status;
+  Reason?: Unassessed;
   Links: number;
 }
 function deviceRows(p: Plan, e: Evaluation): Row[] {
@@ -31,6 +33,7 @@ function deviceRows(p: Plan, e: Evaluation): Row[] {
     Type: d.Kind,
     IP: d.IP,
     Status: e.nodes.get(d.ID)!.status,
+    Reason: e.nodes.get(d.ID)!.reason,
     Links: links.get(d.ID) ?? 0,
   }));
 }
@@ -144,6 +147,7 @@ export function DeviceTable({
                 <td title={states.nodes.get(r.id)?.detail}>
                   <i className={"dot " + r.Status} />
                   {t(statusLabel[r.Status])}
+                  {r.Reason && <small> · {t(unassessedLabel[r.Reason])}</small>}
                 </td>
                 <td className="number">{r.Links}</td>
               </tr>

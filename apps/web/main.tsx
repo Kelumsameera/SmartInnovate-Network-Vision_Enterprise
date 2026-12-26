@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import { Sidebar, Toolbar, pages, type Go } from "./Navigation";
 import { Dashboard } from "./Dashboard";
 
-import { totals } from "./metrics";
+import { feedState } from "./telemetry";
 import { BoundAdapters, Monitor, useTelemetry } from "./Monitor";
 import type { Plan, Edit } from "./model";
 import { Costs } from "./Costs";
@@ -77,7 +77,8 @@ function App() {
     }
   };
   const latest = feed.frames.at(-1) ?? [],
-    live = signals(latest, feed.now);
+    live = signals(latest, feed.now),
+    condition = feedState(latest, feed.now, feed.error, desktop);
   async function open(id: number, name?: string) {
     if (busy) return;
     lock(true);
@@ -107,7 +108,7 @@ function App() {
           <Toolbar
             p={plan}
             go={go}
-            live={!!totals(latest, feed.now)}
+            feed={condition}
             collapse={() => collapse(!mini)}
             open={open}
             busy={busy}
@@ -138,7 +139,7 @@ function App() {
             {page === 16 && desktop ? (
               <Advisor p={plan} />
             ) : page === 15 ? (
-              <Neighbours p={plan} items={latest} />
+              <Neighbours p={plan} items={latest} edit={edit} />
             ) : page === 13 ? (
               <Addresses p={plan} edit={edit} />
             ) : page === 14 ? (
@@ -154,6 +155,7 @@ function App() {
                 p={plan}
                 frames={feed.frames}
                 now={feed.now}
+                feed={condition}
                 go={go}
                 range={range}
               />
@@ -180,7 +182,7 @@ function App() {
                 adapters={[...adapters.keys()]}
               />
             ) : page === 2 ? (
-              <Drawing key={floor} live={live} p={view!} edit={save} />
+              <Drawing key={floor} live={live} p={view!} edit={save} all={plan} editAll={edit} floor={floor} />
             ) : page === 3 ? (
               <Links p={plan} edit={edit} />
             ) : page === 4 ? (

@@ -27,9 +27,11 @@ import {
   HelpCircle,
   UserRound,
   Activity,
+  Gauge,
   PanelLeft,
 } from "lucide-react";
 import type { Plan, Site } from "./model";
+import { age, feedGuidance, feedLabel, type Feed } from "./telemetry";
 export const pages = [
   "Interfaces",
   "Inventory",
@@ -46,14 +48,14 @@ export const pages = [
   "Incidents & Maintenance",
   "IP Address Management",
   "Coverage Planning",
-  "Neighbour Inventory",
+  "Network Discovery",
   "Local AI Review",
 ];
 export type Go = (i: number, q?: string) => void;
 const entries: [string, typeof House, number, string?][] = [
   ["Overview", House, 8],
-  ["Local Discovery", ScanSearch, 0],
-  ["Neighbours", Network, 15],
+  ["Interfaces", Gauge, 0],
+  ["Network Discovery", ScanSearch, 15],
   ["Live Topology", Network, 9],
   ["Floor Plans", Building2, 2],
   ["3D Digital Twin", Box, 5],
@@ -142,7 +144,7 @@ export function Sidebar({
 export function Toolbar({
   p,
   go,
-  live,
+  feed,
   collapse,
   open,
   busy,
@@ -153,7 +155,7 @@ export function Toolbar({
 }: {
   p: Plan;
   go: Go;
-  live: boolean;
+  feed: Feed;
   collapse: () => void;
   open: (id: number) => void;
   busy: boolean;
@@ -162,7 +164,8 @@ export function Toolbar({
   range: number;
   span: (ms: number) => void;
 }) {
-  const { t } = useLanguage();
+  const { t, f } = useLanguage();
+  const live = feed.state === "live";
   const [sites, list] = useState<Site[]>([]);
   useEffect(() => {
     let alive = true;
@@ -292,7 +295,10 @@ export function Toolbar({
           </option>
         ))}
       </select>
-      <b className={live ? "online" : ""}>● {live ? "Live" : "Waiting"}</b>
+      <b className={live ? "online" : ""}>
+        <i aria-hidden="true" />
+        {t(feedLabel(feed))}
+      </b>
       {panel && (
         <div className="popover tools">
           {panel === "help"
@@ -301,7 +307,9 @@ export function Toolbar({
               ? "Fullscreen unavailable in this window."
               : live
                 ? "Measured host traffic is available. Device availability is not inferred."
-                : "Waiting for fresh interface counters."}
+                : f(feedGuidance(feed), {
+                    age: feed.last ? age(Date.now() - feed.last) : "",
+                  })}
           <button onClick={() => show("")}>Close</button>
         </div>
       )}

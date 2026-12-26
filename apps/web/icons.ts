@@ -1,0 +1,43 @@
+// One icon per device category, shared by the Floor Plan, Cable Map and Live Topology.
+import {
+  BatteryCharging,
+  BrickWallShield,
+  Cctv,
+  CircuitBoard,
+  Cpu,
+  EthernetPort,
+  Globe,
+  Laptop,
+  Monitor,
+  MonitorSmartphone,
+  Network,
+  Printer,
+  Radio,
+  Router,
+  Rows4,
+  ScanBarcode,
+  Server,
+  Wifi,
+} from "lucide-react";
+import type { Category } from "./status";
+
+export const categoryIcon: Record<Category, typeof Globe> = {
+  internet: Globe,
+  firewall: BrickWallShield,
+  router: Router,
+  core: Network,
+  switch: EthernetPort,
+  server: Server,
+  gateway: Cpu,
+  camera: Cctv,
+  wireless: Wifi,
+  scanner: ScanBarcode,
+  desktop: Monitor,
+  laptop: Laptop,
+  printer: Printer,
+  plc: CircuitBoard,
+  iot: Radio,
+  rack: Rows4,
+  ups: BatteryCharging,
+  device: MonitorSmartphone,
+};

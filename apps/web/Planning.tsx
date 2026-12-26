@@ -240,7 +240,7 @@ export function Coverage({ p, edit }: { p: Plan; edit: Edit }) {
         ))}
         {assets.map((x) => (
           <g key={x.ID}>
-            <circle cx={x.X} cy={x.Y} r="8" fill="#007cff" />
+            <circle cx={x.X} cy={x.Y} r="8" fill="var(--draw-node)" stroke="var(--panel)" strokeWidth="3" />
             <text x={x.X} y={x.Y + 24} fill="currentColor">
               {x.Name}
             </text>

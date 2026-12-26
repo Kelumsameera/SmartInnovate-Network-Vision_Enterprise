@@ -5,6 +5,7 @@ import {
   type Device,
   type Plan,
 } from "./model";
+import type { Unassessed } from "./telemetry";
 
 export type Status = "online" | "warning" | "offline" | "unknown";
 export const statusLabel: Record<Status, string> = {
@@ -24,6 +25,13 @@ export type Category =
   | "camera"
   | "wireless"
   | "scanner"
+  | "desktop"
+  | "laptop"
+  | "printer"
+  | "plc"
+  | "iot"
+  | "rack"
+  | "ups"
   | "device";
 
 const rules: [Category, RegExp][] = [
@@ -32,11 +40,19 @@ const rules: [Category, RegExp][] = [
   ["router", /router/],
   ["core", /(core|layer 3|l3).*switch|switch.*(core|layer 3|l3)/],
   ["switch", /switch/],
-  ["gateway", /\b(plc|hmi|scada|vfd)\b|industrial|iot|gateway/],
+  // A PLC is its own kind; IoT gateways stay gateways, other IoT devices are IoT.
+  ["plc", /\bplc\b|programmable logic/],
+  ["gateway", /\b(hmi|scada|vfd)\b|industrial|gateway/],
+  ["iot", /\biot\b|sensor/],
   ["camera", /camera|cctv/],
   ["wireless", /access point|wireless|wi-?fi/],
   ["server", /server|\b(nas|nvr|dvr|san)\b|hypervisor|esxi|virtual/],
   ["scanner", /scan|barcode|rfid|fingerprint|reader/],
+  ["ups", /\bups\b|uninterruptible/],
+  ["rack", /\brack\b|cabinet|enclosure/],
+  ["printer", /printer|\bmfp\b|plotter/],
+  ["laptop", /laptop|notebook/],
+  ["desktop", /desktop|workstation|\bpc\b|computer/],
 ];
 /** The documented kind decides. A name only separates core from access switches. */
 export function classify(kind: string, name = ""): Category {
@@ -48,6 +64,8 @@ export function classify(kind: string, name = ""): Category {
 export interface NodeState {
   status: Status;
   detail: string;
+  /** Present only for unknown: why the device could not be assessed. */
+  reason?: Unassessed;
 }
 export interface LinkState {
   status: Status;
@@ -139,14 +157,19 @@ class Evidence {
   device(d: Device): NodeState {
     const rows = this.devices.get(d.ID);
     if (!rows)
-      return {
-        status: "unknown",
-        detail: this.stale.has(d.ID)
-          ? STALE
-          : d.LocalAdapter
-            ? "Linked adapter is not reporting"
-            : "No monitoring source",
-      };
+      return this.stale.has(d.ID)
+        ? { status: "unknown", detail: STALE, reason: "stale" }
+        : d.LocalAdapter && d.Status !== "Proposed"
+          ? {
+              status: "unknown",
+              detail: "Linked adapter is not reporting",
+              reason: "silent",
+            }
+          : {
+              status: "unknown",
+              detail: "No monitoring source",
+              reason: "unmonitored",
+            };
     const down = rows.filter((a) => !a.Up).length,
       // An answering SNMP agent proves the equipment is up even if a port is not.
       answering = rows.some((a) => a.Source === "SNMPv3");
@@ -232,11 +255,12 @@ export function alerts(p: Plan, e: Evaluation): Alert[] {
   const name = new Map(p.Devices.map((d) => [d.ID, d.Name])),
     out: Alert[] = [];
   for (const d of p.Devices) {
-    const { status, detail } = e.nodes.get(d.ID)!;
+    const { status, detail, reason } = e.nodes.get(d.ID)!;
+    // Unmonitored devices are reported as not assessed, not as alerts.
     if (
       status === "offline" ||
       status === "warning" ||
-      (status === "unknown" && d.LocalAdapter)
+      (status === "unknown" && (reason === "silent" || reason === "stale"))
     )
       out.push({ id: d.ID, level: status, title: d.Name, detail });
   }

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useLanguage } from "./locale";
 import { rate } from "./metrics";
 import { state, type Adapter } from "./model";
+import { age, feedGuidance, feedLabel, type Feed } from "./telemetry";
 
 const W = 560,
   H = 210,
@@ -41,12 +42,14 @@ export function Bandwidth({
   frames,
   now,
   range,
+  feed,
 }: {
   frames: Adapter[][];
   now: number;
   range: number;
+  feed?: Feed;
 }) {
-  const { t } = useLanguage();
+  const { t, f } = useLanguage();
   const [choice, choose] = useState(""),
     [hover, aim] = useState<number>();
   const latest = frames.at(-1) ?? [];
@@ -69,6 +72,30 @@ export function Bandwidth({
       : points.reduce((a, b) =>
           Math.abs(x(b.at) - hover) < Math.abs(x(a.at) - hover) ? b : a,
         );
+  // Callers without a feed condition keep the previous behaviour.
+  const cond: Feed = feed ?? { state: "live", publisher: false },
+    down = cond.state !== "live";
+  const guidance = down
+    ? f(feedGuidance(cond), { age: cond.last ? age(now - cond.last) : "" })
+    : "";
+  // Nothing to draw: say why and how to start monitoring, never draw an empty axis.
+  if (!name || (down && !points.length))
+    return (
+      <div className="card bandwidth">
+        <h3>{t("Bandwidth")}</h3>
+        <div className="empty" role="status">
+          <b className="title">
+            {down ? t(feedLabel(cond)) : t("No interface is being monitored")}
+          </b>
+          <p>
+            {guidance ||
+              t(
+                "Bandwidth appears once a network adapter or SNMPv3 device reports traffic. Open Interfaces to check monitoring.",
+              )}
+          </p>
+        </div>
+      </div>
+    );
   return (
     <div className="card bandwidth">
       <h3>
@@ -95,9 +122,14 @@ export function Bandwidth({
         <li className="readout">
           {near
             ? `${clock(near.at)}  In ${rate(near.rx)}  Out ${rate(near.tx)}`
-            : "One interface, not a WAN total"}
+            : t("One interface, not a WAN total")}
         </li>
       </ul>
+      {down && (
+        <p role="status">
+          <b>{t(feedLabel(cond))}.</b> {guidance}
+        </p>
+      )}
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="chart"
@@ -167,6 +199,7 @@ export function Bandwidth({
       </svg>
       <details>
         <summary>{t("Recent readings")}</summary>
+        {!points.length && <p>{t("No measured data")}</p>}
         <table>
           <thead>
             <tr>
